@@ -1,6 +1,9 @@
 #include "drivers/frame_buffer.h"
+#include "drivers/interrupts.h"
+#include "drivers/hardware_interrupt_enabler.h"
+#include "source/terminal.h"
 
-/* ---- Task 2: functions called from loader.asm (cdecl) ---- */
+/* ---- Part 1, Task 2: functions called from loader.asm (cdecl) ---- */
 
 int sum_of_three(int arg1, int arg2, int arg3)
 {
@@ -21,9 +24,9 @@ int factorial(int n)
     return n * factorial(n - 1);
 }
 
-/* ---- Task 3: test the framebuffer API ---- */
+/* ---- Part 1, Task 3: framebuffer API test (not called any more) ---- */
 
-void kmain(void)
+void framebuffer_test(void)
 {
     fb_set_color(FB_WHITE, FB_BLUE);
     fb_clear();
@@ -60,8 +63,24 @@ void kmain(void)
 
     fb_move(0, 12);
     fb_write_string("Backspace test: abcX");
-    fb_backspace();                     /* should remove the X */
+    fb_backspace();
 
     fb_move(0, 14);
-    fb_write_string("Cursor should appear here -> ");
+    fb_write_string("Cursor should be here -> ");
+}
+
+/* ---- Part 2: the kernel ---- */
+
+void kmain(void)
+{
+    fb_set_color(FB_LIGHT_GREY, FB_BLACK);
+    fb_clear();
+    fb_set_color(FB_LIGHT_GREEN, FB_BLACK);
+    fb_write_string("Welcome to TinyOS! Type 'help' for a list of commands.\n\n");
+    fb_set_color(FB_LIGHT_GREY, FB_BLACK);
+
+    interrupts_install_idt();       /* set up the IDT and the PIC */
+    enable_hardware_interrupts();   /* start receiving keyboard interrupts */
+
+    terminal_run();                 /* never returns */
 }

@@ -1,4 +1,7 @@
-OBJECTS = source/loader.o source/kmain.o drivers/io.o drivers/frame_buffer.o
+OBJECTS = source/loader.o source/kmain.o source/terminal.o \
+          drivers/io.o drivers/frame_buffer.o drivers/pic.o drivers/keyboard.o \
+          drivers/input.o drivers/interrupts.o drivers/interrupt_asm.o \
+          drivers/interrupt_handlers.o drivers/hardware_interrupt_enabler.o
 
 CC      = gcc
 CFLAGS  = -I. -m32 -nostdlib -nostdinc -fno-builtin -fno-stack-protector \
