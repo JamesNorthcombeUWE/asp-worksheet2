@@ -25,6 +25,9 @@ static void cmd_echo(char *args);
 static void cmd_clear(char *args);
 static void cmd_version(char *args);
 static void cmd_shutdown(char *args);
+static void cmd_fbtest(char *args);
+
+void framebuffer_test(void);        /* defined in kmain.c */
 
 struct command {
     const char *name;
@@ -38,6 +41,7 @@ static struct command commands[] = {
     { "clear",    "clear the screen",            cmd_clear    },
     { "version",  "show the OS version",         cmd_version  },
     { "shutdown", "turn the machine off",        cmd_shutdown },
+    { "fbtest",   "run the part 1 framebuffer test", cmd_fbtest },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -89,6 +93,14 @@ static void cmd_shutdown(char *args)
         __asm__ volatile ("hlt");
 }
 
+static void cmd_fbtest(char *args)
+{
+    (void) args;
+    framebuffer_test();                 /* the part 1, task 3 test screen */
+    fb_set_color(FB_LIGHT_GREY, FB_BLACK);
+    fb_move(0, 16);
+    fb_write_string("(type 'clear' to go back to a normal screen)\n");
+}
 /* ---- parsing and running a line ---- */
 
 static void run_line(char *line)
