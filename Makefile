@@ -1,5 +1,8 @@
-OBJECTS = source/loader.o
+OBJECTS = source/loader.o source/kmain.o
 
+CC      = gcc
+CFLAGS  = -m32 -nostdlib -nostdinc -fno-builtin -fno-stack-protector \
+          -nostartfiles -nodefaultlibs -Wall -Wextra -Werror -c
 AS      = nasm
 ASFLAGS = -f elf
 LDFLAGS = -T ./source/link.ld -melf_i386
@@ -21,7 +24,10 @@ os.iso: kernel.elf
 run: os.iso
 	qemu-system-i386 -nographic -boot d -cdrom os.iso -m 32 -d cpu -D logQ.txt
 
-# pattern rule: build any .o from the .asm with the same name
+# pattern rules: build any .o from the .c or .asm with the same name
+%.o: %.c
+	$(CC) $(CFLAGS) $< -o $@
+
 %.o: %.asm
 	$(AS) $(ASFLAGS) $< -o $@
 
