@@ -2,6 +2,7 @@ global loader                   ; the entry symbol for ELF
 extern sum_of_three             ; C functions defined in kmain.c
 extern max_of_two
 extern factorial
+extern kmain
 
 MAGIC_NUMBER      equ 0x1BADB002    ; define the magic number constant
 FLAGS             equ 0x0           ; multiboot flags
@@ -44,6 +45,7 @@ loader:
     add esp, 4                      ; remove 1 argument
     mov edi, eax                    ; keep result in edi
 
+    call kmain                      ; hand control to the C kernel
     mov eax, 0xCAFEBABE             ; marker so we can find this point in the log
 .loop:
     jmp .loop                       ; loop forever

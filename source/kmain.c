@@ -1,5 +1,6 @@
-/* Functions called from loader.asm using the cdecl convention:
-   arguments are on the stack, the result is returned in eax. */
+#include "drivers/frame_buffer.h"
+
+/* ---- Task 2: functions called from loader.asm (cdecl) ---- */
 
 int sum_of_three(int arg1, int arg2, int arg3)
 {
@@ -17,5 +18,50 @@ int factorial(int n)
 {
     if (n <= 1)
         return 1;
-    return n * factorial(n - 1);    /* recursive: each call uses the stack */
+    return n * factorial(n - 1);
+}
+
+/* ---- Task 3: test the framebuffer API ---- */
+
+void kmain(void)
+{
+    fb_set_color(FB_WHITE, FB_BLUE);
+    fb_clear();
+
+    fb_move(30, 0);
+    fb_write_string("Tiny OS - framebuffer test");
+
+    fb_set_color(FB_LIGHT_GREY, FB_BLUE);
+    fb_move(0, 2);
+    fb_write_string("sum_of_three(1, 2, 3) = ");
+    fb_write_int(sum_of_three(1, 2, 3));
+    fb_write_string("\nmax_of_two(5, 9)       = ");
+    fb_write_int(max_of_two(5, 9));
+    fb_write_string("\nfactorial(4)           = ");
+    fb_write_int(factorial(4));
+    fb_write_string("\nnegative number        = ");
+    fb_write_int(-42);
+    fb_write_string("\nhex of 0xCAFEBABE      = ");
+    fb_write_hex(0xCAFEBABE);
+
+    fb_move(0, 9);
+    fb_set_color(FB_LIGHT_RED, FB_BLUE);
+    fb_write_string("Red ");
+    fb_set_color(FB_LIGHT_GREEN, FB_BLUE);
+    fb_write_string("Green ");
+    fb_set_color(FB_YELLOW, FB_BLUE);
+    fb_write_string("Yellow ");
+    fb_set_color(FB_BLACK, FB_LIGHT_GREY);
+    fb_write_string("Black on grey");
+
+    fb_set_color(FB_WHITE, FB_BLUE);
+    fb_move(60, 20);
+    fb_write_string("(60, 20)");
+
+    fb_move(0, 12);
+    fb_write_string("Backspace test: abcX");
+    fb_backspace();                     /* should remove the X */
+
+    fb_move(0, 14);
+    fb_write_string("Cursor should appear here -> ");
 }
