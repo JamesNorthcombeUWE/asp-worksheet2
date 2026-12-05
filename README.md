@@ -263,6 +263,8 @@ The cursor appears in the right place, which shows the `outb` calls work. It doe
 
 ![Task 3 – framebuffer test](images/ws2_task3_framebuffer.png)
 
+Since part 2 replaced the test kernel with the terminal, the test can still be run with the `fbtest` command (see Part 2).
+
 ## Part 1 reflection
 - **There's nothing underneath an OS.** No `main`, no stack, no `printf`. I had to set up the stack myself before C could run, and write my own number printing.
 - **Two ways to talk to hardware:** writing to memory (the framebuffer at `0xB8000`) and I/O ports (`out` to `0x3D4`/`0x3D5` for the cursor).
@@ -275,13 +277,145 @@ The cursor appears in the right place, which shows the `outb` calls work. It doe
 - **What I'd improve:** `fb_write_cell` could check x and y itself, and printing could support more formats (like padding numbers).
 
 ## Part 2 – Inputs and interrupts
-*To be completed.*
+**What it does:** the OS now reads the keyboard. Typed keys appear on screen, they're saved in a buffer, and a small terminal reads whole lines and runs commands. `kmain` no longer runs the part 1 test screen. It sets up interrupts and then starts the terminal:
+```c
+interrupts_install_idt();       /* set up the IDT and the PIC */
+enable_hardware_interrupts();   /* start receiving keyboard interrupts */
+terminal_run();                 /* never returns */
+```
+
+New files:
+```
+drivers/
+├── type.h                          short names for integer types (u8int, u32int, s32int...)
+├── io.asm, io.h                    added inb (read a port) and outw (needed for shutdown)
+├── pic.c, pic.h                    sets up the PIC, the chip that passes on hardware interrupts
+├── interrupts.c, interrupts.h      the IDT and the C interrupt handler
+├── interrupt_asm.asm               loads the IDT, and the common handler that saves registers
+├── interrupt_handlers.asm          the entry point for interrupt 33 (the keyboard)
+├── hardware_interrupt_enabler.asm  sti / cli to turn interrupts on and off
+├── keyboard.c, keyboard.h          reads scan codes and turns them into characters
+└── input.c, input.h                the input buffer: getc() and readline()
+source/
+└── terminal.c, terminal.h          the myos> terminal and its commands
+```
+
+### Task 1 – Keyboard interrupts
+**How an interrupt works:** the keyboard doesn't wait to be asked. When a key is pressed it sends a signal (IRQ 1) to the **PIC**, which interrupts the CPU. The CPU stops what it's doing, looks up interrupt number 33 in the **IDT** (Interrupt Descriptor Table, a list of which function handles which interrupt), and jumps to my handler. When the handler finishes, the CPU carries on from where it was.
+
+**Setting it up:**
+1. **The IDT:** `interrupts_install_idt()` fills in entry 33 with the address of my keyboard handler and loads the table with the `lidt` instruction.
+2. **Remapping the PIC:** at start-up the PIC sends hardware interrupts as numbers 8–15, which clash with the CPU's own error interrupts (8 is "double fault"). `pic_remap` moves them to start at 32, so the keyboard (IRQ 1) becomes interrupt 33.
+3. **Masking:** after remapping, I turn off (mask) every IRQ and then turn on only the keyboard. If the timer were left on, it would fire an interrupt that has no handler and crash the OS.
+4. **Turning interrupts on:** `enable_hardware_interrupts()` runs `sti`.
+
+**The handler:** the assembly entry point saves all the registers, then calls `interrupt_handler()` in C. For the keyboard it:
+1. reads the **scan code** from port `0x60`. A scan code says *which key* was pressed, not which letter it is
+2. ignores **key releases** (scan codes with the top bit, `0x80`, set)
+3. turns the scan code into a character with a lookup table in `keyboard_scan_code_to_ascii()` (for example `0x1E` → `a`, `0x1C` → Enter, `0x0E` → backspace)
+4. shows it on screen and saves it in the input buffer
+5. **acknowledges** the interrupt to the PIC. Without this the PIC never sends another one, so the keyboard would only work once.
+
+```c
+} else {
+    fb_write_char(ascii);       /* show it on screen */
+    line_length++;
+    input_put(ascii);           /* and save it for getc */
+}
+...
+pic_acknowledge(interrupt);     /* ready for the next interrupt */
+```
+
+**Backspace and Enter:** Enter moves to a new line (`fb_newline`, which scrolls when it reaches the bottom). Backspace uses `fb_backspace` from part 1. The handler counts how many characters have been typed on the current line, so backspace stops there and **can't delete the `myos>` prompt**.
+
+**Differences from the worksheet code:**
+- The IDT entry uses the code segment read from the `cs` register, instead of assuming it's `0x08`.
+- All other IRQs are masked, as explained above.
+- The `cpu_state` struct lists the registers in the order the assembly actually pushes them, so they're read correctly.
+
+### Task 2 – Input buffer: `getc()` and `readline()`
+**Why a buffer is needed:** keys arrive whenever the user presses them, but the terminal only reads when it's ready. The buffer stores keys in between, so none are lost.
+
+**A circular buffer:** it's an array with two positions. The keyboard handler adds characters at `head`, and `getc()` takes them out at `tail`. When either one reaches the end of the array it wraps round to 0, so the space is reused. `count` says how many characters are waiting. If the buffer is full, new keys are dropped rather than overwriting old ones.
+
+```c
+buffer[head] = c;
+head = (head + 1) % INPUT_BUFFER_SIZE;    /* wrap round to 0 at the end */
+count++;
+```
+
+**`getc()`** returns the next character, and waits if nothing has been typed yet:
+- It turns interrupts **off** while it reads the buffer, so the keyboard handler can't change it halfway through, then turns them back on.
+- If the buffer is empty, it runs `sti; hlt`, which turns interrupts on and sleeps the CPU until the next interrupt. This uses no CPU while waiting, unlike a busy loop.
+
+**`readline(buf, size)`** calls `getc()` until Enter, and stores the characters in `buf`:
+- Backspace removes the last stored character.
+- It never writes more than `size - 1` characters, so a long line can't overflow `buf`. The last space is kept for the `0` that ends the string.
+
+### Task 3 – The terminal
+`terminal_run()` loops forever: it prints the `myos> ` prompt, reads a line with `readline`, and runs it.
+
+**Running a line:** `run_line` skips any spaces at the start, takes the **first word as the command**, and passes the **rest of the line as the arguments**. An empty line just gives a new prompt.
+
+**The command table:** each command has a name, a description and the function to run:
+```c
+static struct command commands[] = {
+    { "help",     "show this list",               cmd_help     },
+    { "echo",     "echo [text] - print the text", cmd_echo     },
+    { "clear",    "clear the screen",             cmd_clear    },
+    { "version",  "show the OS version",          cmd_version  },
+    { "shutdown", "turn the machine off",         cmd_shutdown },
+    { "fbtest",   "run the part 1 framebuffer test", cmd_fbtest },
+};
+```
+`run_line` loops through the table and compares the name with my own `str_equal` function, since there's no C library. If nothing matches, it prints `Unknown command: <name> (type 'help')`. Adding a new command only needs one new line in the table, and `help` lists it automatically because it loops through the same table.
+
+| Command | What it does |
+|---|---|
+| `help` | lists every command with its description |
+| `echo <text>` | prints the text back |
+| `clear` | clears the screen |
+| `version` | prints `TinyOS 0.1` |
+| `shutdown` | powers off QEMU by writing to its power-off port (`0x604`) with `outw`. On real hardware it would just stop the CPU |
+| `fbtest` | runs the part 1 framebuffer test screen (type `clear` afterwards) |
+
+### Testing
+Run with `make run-curses`, then wait for "Welcome to TinyOS!" (the server can take 30–60 seconds to boot).
+
+| Test | Typed | Expected | Result |
+|---|---|---|---|
+| Help | `help` | list of all the commands | ✔ |
+| Echo | `echo hello world` | `hello world` | ✔ |
+| Echo with no text | `echo` | an empty line | ✔ |
+| Version | `version` | `TinyOS 0.1` | ✔ |
+| Unknown command | `apples` | `Unknown command: apples (type 'help')` | ✔ |
+| Empty line | just Enter | a new prompt, no error | ✔ |
+| Backspace | `echo abc`, then backspace lots | text is erased but stops at `myos> ` | ✔ |
+| Typing during boot | keys pressed before the prompt | saved in the buffer, shown once the prompt appears | ✔ |
+| Clear | `clear` | blank screen with a new prompt | ✔ |
+| Framebuffer test | `fbtest` | the part 1 test screen | ✔ |
+| Shutdown | `shutdown` | QEMU closes | ✔ |
+
+The "typing during boot" result happened by accident: I typed while it was still starting, and those keys appeared after the prompt. That shows the buffer was keeping them until the terminal was ready to read.
+
+![Part 2 – terminal tests](images/ws2_part2_terminal.png)
+
+![Part 2 – fbtest command](images/ws2_fbtest.png)
+
+### Part 2 reflection
+- **What I learned:** the difference between *polling* (keep asking "has a key been pressed?") and *interrupts* (the hardware tells you). Interrupts let the CPU sleep with `hlt` until there's something to do.
+- **Problems I hit:** at first the terminal wouldn't take any typing. It was still booting, or the terminal panel didn't have focus. VS Code's light theme also made the curses screen look patchy, so I switched to a dark theme for the screenshots.
+- **What I'd improve:** support Shift and Caps Lock (only lower case works at the moment), command history with the arrow keys, and tab completion.
 
 ## Use of AI
-I used Claude to help me with this worksheet. It explained some concepts, wrote some of the code for Tasks 2 and 3 (which I then built, tested and worked through), helped me debug the boot problems, and drafted this README, which I edited. 
+I used Claude (Anthropic) as a tutor for this worksheet. It explained the concepts, wrote most of the code for Part 1 Tasks 2 and 3 and for Part 2 (the interrupts, keyboard, input buffer and terminal), helped me debug the boot problems, and drafted this README, which I edited. I built and tested everything myself, and went through the code to make sure I understand how it works.
 
 ## References
+Anthropic (2026) *Claude* [Large language model]. Available at: https://claude.ai (Accessed: 4 December 2026).
+
 Carter, P.A. (2006) *PC Assembly Language*. Available at: http://pacman128.github.io/pcasm/ (Accessed: 4 December 2026).
+
+Gaster, B.R. (2026) *Worksheet 2 Part 1: Starting a Tiny OS* and *Worksheet 2: Inputs & Interrupts*. UFCFWK-15-2 Advanced Systems Programming. University of the West of England.
 
 Helin, E. and Renberg, A. (2015) *The little book about OS development*. Available at: https://littleosbook.github.io/ (Accessed: 4 December 2026).
 
