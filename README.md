@@ -408,7 +408,7 @@ The "typing during boot" result happened by accident: I typed while it was still
 - **What I'd improve:** support Shift and Caps Lock (only lower case works at the moment), command history with the arrow keys, and tab completion.
 
 ## Use of AI
-I used Claude (Anthropic) as a tutor for this worksheet. It explained the concepts, wrote most of the code for Part 1 Tasks 2 and 3 and for Part 2 (the interrupts, keyboard, input buffer and terminal), helped me debug the boot problems, and drafted this README, which I edited. I built and tested everything myself, and went through the code to make sure I understand how it works.
+I used Claude to help me with this worksheet. It explained the concepts, wrote a lot of the code for Part 1 Tasks 2 and 3 and for Part 2 (the interrupts, keyboard, input buffer and terminal), helped me debug the boot problems, and drafted this README, which I edited. I built and tested everything myself, and went through the code to make sure I understand how it works.
 
 ## References
 Anthropic (2026) *Claude* [Large language model]. Available at: https://claude.ai (Accessed: 4 December 2026).
